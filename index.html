@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>心導管-COOK導管舊價額度紀錄</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Inter 字體 -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            background-color: #f7f9fc;
+        }
+        /* 自定義提醒框樣式 */
+        .price-alert {
+            animation: pulse-red 1.5s infinite;
+        }
+        @keyframes pulse-red {
+            0%, 100% {
+                box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+            }
+            50% {
+                box-shadow: 0 0 0 10px rgba(239, 68, 68, 0);
+            }
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8">
+
+    <div class="max-w-6xl mx-auto">
+        <h1 class="text-3xl font-bold text-gray-800 mb-6 border-b-4 border-indigo-500 pb-2">
+            心導管-COOK導管舊價額度紀錄 (Firebase 版)
+        </h1>
+
+        <!-- 追蹤狀態區塊 -->
+        <div id="status-card" class="bg-indigo-50 p-6 rounded-xl shadow-lg mb-8 transition-all duration-300">
+            <h2 class="text-xl font-semibold text-indigo-800 mb-4 flex items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0h6"/>
+                </svg>
+                心導管舊價額度統計 (各品項上限：50 支)
+            </h2>
+            
+            <!-- 動態生成材料狀態的容器 -->
+            <div id="material-status-container" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="p-5 text-center text-gray-500">正在連線到資料庫...</div>
+            </div>
+
+            <!-- 價格提醒區塊 (通用警告，當任一品項超額時顯示) -->
+            <div id="price-warning" class="mt-6 hidden p-4 bg-red-100 border-l-4 border-red-500 text-red-700 rounded-lg price-alert" role="alert">
+                <p class="font-bold text-lg">⚠️ 警告：有品項已達舊價額度上限！</p>
+                <p>請檢查上方紅色標示的品項，該材料編號的累計數量已超過 50 支，**後續訂單必須以新價格** 出單。</p>
+            </div>
+            
+            <!-- Firebase 連線錯誤警告 -->
+            <div id="firebase-error-alert" class="mt-6 hidden p-4 bg-red-600 text-white rounded-lg font-bold" role="alert">
+                <!-- 錯誤訊息將在此處顯示 -->
+            </div>
+        </div>
+        
+        <!-- 新增訂單區塊 -->
+        <div class="bg-white p-6 rounded-xl shadow-lg mb-8">
+            <h2 class="text-xl font-semibold text-gray-700 mb-4 flex items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                新增採購訂單
+            </h2>
+            <form id="order-form" class="space-y-4">
+                <div>
+                    <label for="requisitionNumber" class="block text-sm font-medium text-gray-700">請購單號 (Requisition No.)</label>
+                    <input type="text" id="requisitionNumber" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 p-2 border">
+                </div>
+                <div>
+                    <label for="materialCode" class="block text-sm font-medium text-gray-700">材料編號及規格 (Material Code & Spec)</label>
+                    <select id="materialCode" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 p-2 border">
+                        <option value="">請選擇</option>
+                        <!-- 選項會被 JavaScript 填充 -->
+                    </select>
+                </div>
+                <div>
+                    <label for="quantity" class="block text-sm font-medium text-gray-700">數量 (Quantity)</label>
+                    <input type="number" id="quantity" required min="1" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 p-2 border">
+                </div>
+                <div>
+                    <label for="orderDate" class="block text-sm font-medium text-gray-700">下單日期 (Order Date)</label>
+                    <input type="date" id="orderDate" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 p-2 border">
+                </div>
+                <button type="submit" id="submit-button" class="w-full py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition duration-150">
+                    新增訂單並追蹤
+                </button>
+                <div id="form-message" class="mt-3 text-sm hidden p-3 rounded-md"></div>
+            </form>
+        </div>
+
+        <!-- 訂單紀錄區塊 -->
+        <div class="bg-white p-6 rounded-xl shadow-lg">
+            <h2 class="text-xl font-semibold text-gray-700 mb-4 flex items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2m-7 7h.01M7 15h.01" />
+                </svg>
+                歷史訂單紀錄
+            </h2>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">日期</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">請購單號</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">材料編號</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">數量</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="orders-table-body" class="bg-white divide-y divide-gray-200">
+                        <!-- 訂單紀錄會被 JavaScript 填充 -->
+                        <tr><td colspan="5" class="text-center py-4 text-gray-500">連線中...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- User ID 區塊 (用於除錯與識別) -->
+        <div class="mt-6 text-xs text-gray-500 text-center p-3 bg-indigo-100/50 rounded-lg">
+            <p>資料儲存於 Firebase Firestore (您的專案)。</p>
+            <p>目前登入 ID (UserID)：<span id="user-id-display" class="font-bold text-indigo-700">載入中...</span></p>
+        </div>
+    </div>
+
+    <!-- 腳本 -->
+    <script type="module">
+        // 匯入 Firebase 必要的模組
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, setPersistence, browserLocalPersistence, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, addDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // 全局變數
+        const TRACKED_LIMIT = 50; // 每個材料編號的舊價額度上限
+        // 更改為單一公開集合，用於跨電腦同步資料
+        const COLLECTION_NAME = 'public_cook_orders'; 
+        const TRACKED_MATERIALS = [
+            { code: "14-720-85038807", name: "CEREBRAL CATHETER" },
+            { code: "14-720-85038122", name: "CEREBRAL CATHETER VITEK(VTK) 5FRX125CMHNB5.0-38-125-P-NS-VTK" },
+            { code: "14-720-85038400", name: "HNB 5.0-38-40-P-NS-KMP" }
+        ];
+
+        let db;
+        let auth;
+        let userId = null;
+        let allOrders = []; // 儲存所有的訂單物件
+
+        // 獲取 DOM 元素
+        const orderForm = document.getElementById('order-form');
+        const materialCodeSelect = document.getElementById('materialCode');
+        const ordersTableBody = document.getElementById('orders-table-body');
+        const priceWarningEl = document.getElementById('price-warning');
+        const formMessageEl = document.getElementById('form-message');
+        const submitButton = document.getElementById('submit-button');
+        const materialStatusContainer = document.getElementById('material-status-container');
+        const userIdDisplayEl = document.getElementById('user-id-display');
+        const firebaseErrorAlert = document.getElementById('firebase-error-alert');
+
+        // 9. 顯示訊息
+        function showMessage(message, type, duration = 5000) {
+            formMessageEl.classList.remove('hidden', 'bg-red-100', 'bg-green-100', 'text-red-700', 'text-green-700', 'bg-yellow-100', 'text-yellow-700');
+            formMessageEl.textContent = message;
+
+            if (type === 'success') {
+                formMessageEl.classList.add('bg-green-100', 'text-green-700');
+            } else if (type === 'error') {
+                formMessageEl.classList.add('bg-red-100', 'text-red-700');
+            } else if (type === 'warning') {
+                formMessageEl.classList.add('bg-yellow-100', 'text-yellow-700');
+            }
+            
+            if (duration > 0) {
+                setTimeout(() => {
+                    formMessageEl.classList.add('hidden');
+                }, duration);
+            }
+        }
+
+        // 1. Firebase 初始化與登入
+        async function initFirebase() {
+            try {
+                // 【【【 您提供的真實 Firebase 專案設定檔 】】】
+                const firebaseConfig = {
+                  apiKey: "AIzaSyD7t4dqfhju7j5BMKQZh-5md1t4SLU67fk",
+                  authDomain: "cook-9a117.firebaseapp.com",
+                  projectId: "cook-9a117",
+                  storageBucket: "cook-9a117.firebasestorage.app",
+                  messagingSenderId: "149835136293",
+                  appId: "1:149835136293:web:dd43828a1af8dca7506ecc",
+                  measurementId: "G-V70KJV7HPK" 
+                };
+
+                // 檢查金鑰是否有效 (防止使用預留位置)
+                if (!firebaseConfig.apiKey || firebaseConfig.apiKey.includes("YOUR_API_KEY")) {
+                    const errorMsg = "====================================================================\n\n【請修復】Firebase 金鑰無效！請編輯此 HTML 檔案，將 'firebaseConfig' 物件中的 '...' 預留位置換成您真實的 Firebase 專案金鑰。\n\n====================================================================";
+                    console.error(errorMsg);
+                    firebaseErrorAlert.classList.remove('hidden');
+                    firebaseErrorAlert.textContent = errorMsg;
+                    userIdDisplayEl.textContent = "設定錯誤，無法連線";
+                    return; 
+                }
+
+                // 初始化 Firebase
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                // 設定登入狀態持久化 (解決重新整理後資料消失問題)
+                await setPersistence(auth, browserLocalPersistence);
+
+                // 處理認證狀態
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        userIdDisplayEl.textContent = userId;
+                        // 登入成功後開始監聽資料
+                        startOrderListener(); 
+                    } else {
+                        // 首次載入或沒有持久狀態時，執行匿名登入
+                        await signInAnonymously(auth);
+                        // onAuthStateChanged 會再次觸發並帶入新的 user
+                    }
+                });
+
+            } catch (error) {
+                console.error("Firebase 初始化失敗:", error);
+                firebaseErrorAlert.classList.remove('hidden');
+                firebaseErrorAlert.textContent = `Firebase 初始化錯誤: ${error.message} (請檢查您的金鑰是否正確，或是否啟用了匿名登入)`;
+                userIdDisplayEl.textContent = "連線失敗";
+            }
+        }
+
+        // 2. 填充材料編號下拉選單
+        function populateMaterialSelect() {
+            TRACKED_MATERIALS.forEach(material => {
+                const option = document.createElement('option');
+                option.value = material.code;
+                option.textContent = `${material.code} - ${material.name}`; // 顯示 編號 - 規格
+                materialCodeSelect.appendChild(option);
+            });
+        }
+
+        // 3. 啟動資料庫即時監聽 (針對公開集合)
+        function startOrderListener() {
+            if (!db) {
+                console.error("Firestore 尚未準備好。");
+                return;
+            }
+
+            // 使用公開集合名稱，讓所有登入者看到同一份資料
+            const collectionPath = COLLECTION_NAME; 
+            const ordersRef = collection(db, collectionPath);
+            
+            // 使用 onSnapshot 監聽資料變化
+            onSnapshot(ordersRef, (snapshot) => {
+                const fetchedOrders = [];
+                snapshot.forEach((doc) => {
+                    fetchedOrders.push({ id: doc.id, ...doc.data() });
+                });
+                
+                allOrders = fetchedOrders;
+                updateUI(); // 資料更新時，更新 UI
+                console.log(`[Firestore] 成功載入 ${allOrders.length} 筆訂單。`);
+
+            }, (error) => {
+                console.error("監聽 Firestore 資料失敗:", error);
+                firebaseErrorAlert.classList.remove('hidden');
+                firebaseErrorAlert.textContent = `資料庫監聽錯誤: ${error.message} (請檢查 Firebase 安全規則是否允許讀寫 public_cook_orders 集合)`;
+            });
+        }
+        
+        // 4. 更新所有 UI 元素 (不變)
+        function updateUI() {
+            let totalQuantityByCode = {};    
+            
+            TRACKED_MATERIALS.forEach(m => {
+                totalQuantityByCode[m.code] = 0; 
+            });
+
+            allOrders.forEach((order) => {
+                const materialCode = order.materialCode;
+                const quantity = parseInt(order.quantity, 10) || 0; 
+                
+                const isTracked = TRACKED_MATERIALS.some(m => m.code === materialCode);
+
+                if (isTracked && quantity > 0) {
+                    if (totalQuantityByCode.hasOwnProperty(materialCode)) {
+                        totalQuantityByCode[materialCode] += quantity;
+                    }
+                }
+            });
+
+            updateStatusDisplay(totalQuantityByCode);
+            updateOrdersList(allOrders);
+        }
+        
+        // 5. 更新狀態顯示 (不變)
+        function updateStatusDisplay(totalQuantityByCode) {
+            materialStatusContainer.innerHTML = '';
+            
+            let hasWarning = false;
+
+            materialStatusContainer.className = `grid grid-cols-1 gap-4 ${
+                TRACKED_MATERIALS.length === 1 ? 'md:grid-cols-1' :
+                TRACKED_MATERIALS.length === 2 ? 'md:grid-cols-2' :
+                'md:grid-cols-3'
+            }`;    
+
+            TRACKED_MATERIALS.forEach(material => {
+                const totalQty = totalQuantityByCode[material.code] || 0;
+                const remainingQty = Math.max(0, TRACKED_LIMIT - totalQty);
+                
+                const isOverLimit = totalQty >= TRACKED_LIMIT;
+                if (isOverLimit) {
+                    hasWarning = true;
+                }
+
+                const bgClass = isOverLimit ? 'bg-red-50' : 'bg-green-50';
+                const textClass = isOverLimit ? 'text-red-700' : 'text-green-700';
+                const remainingText = isOverLimit ? '0 (已超額)' : remainingQty;
+                
+                // 創建單個材料的狀態卡片
+                const materialCard = document.createElement('div');
+                materialCard.className = `p-5 rounded-xl shadow-md ${isOverLimit ? 'border-2 border-red-500 bg-red-50/70' : 'bg-white/70'} transition duration-300`;
+                materialCard.innerHTML = `
+                    <p class="text-xs font-bold text-gray-600 mb-1">${material.code}</p>
+                    <p class="text-xs font-semibold ${isOverLimit ? 'text-red-600' : 'text-indigo-600'} break-words">${material.name}</p>
+                    <div class="grid grid-cols-2 gap-3 mt-3">
+                        <div class="p-3 bg-indigo-100/50 rounded-lg">
+                            <p class="text-xs text-indigo-500 font-medium">累積數量</p>
+                            <p class="text-2xl font-extrabold text-indigo-700 mt-0.5">${totalQty}</p>
+                        </div>
+                        <div class="p-3 ${bgClass} rounded-lg">
+                            <p class="text-xs ${isOverLimit ? 'text-red-500' : 'text-green-500'} font-medium">額度剩餘 (50)</p>
+                            <p class="text-2xl font-extrabold ${textClass} mt-0.5">${remainingText}</p>
+                        </div>
+                    </div>
+                `;
+                materialStatusContainer.appendChild(materialCard);
+            });
+
+            // 處理總警告
+            if (hasWarning) {
+                priceWarningEl.classList.remove('hidden');
+            } else {
+                priceWarningEl.classList.add('hidden');
+            }
+        }
+
+        // 6. 更新歷史訂單列表 (不變)
+        function updateOrdersList(orders) {
+            orders.sort((a, b) => new Date(b.orderDate) - new Date(a.orderDate));    
+            ordersTableBody.innerHTML = '';
+            
+            if (orders.length === 0) {
+                ordersTableBody.innerHTML = `<tr><td colspan="5" class="text-center py-4 text-gray-500">尚無訂單紀錄</td></tr>`;
+                return;
+            }
+
+            orders.forEach(order => {
+                const isTracked = TRACKED_MATERIALS.some(m => m.code === order.materialCode);
+                const trackingClass = isTracked ? 'text-indigo-600 font-semibold' : 'text-gray-500';
+
+                const docId = order.id; 
+
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${order.orderDate}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${order.requisitionNumber}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm ${trackingClass}">${order.materialCode}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm ${trackingClass}">${order.quantity}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                        <button data-id="${docId}" class="delete-btn text-red-600 hover:text-red-900 transition duration-150">刪除</button>
+                    </td>
+                `;
+                ordersTableBody.appendChild(row);
+            });
+
+            // 綁定刪除事件
+            document.querySelectorAll('.delete-btn').forEach(button => {
+                button.removeEventListener('click', handleDelete); 
+                button.addEventListener('click', handleDelete);
+            });
+        }
+
+        // 7. 處理表單提交 (新增訂單到公開集合)
+        orderForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            if (!db) {
+                showMessage('錯誤：資料庫尚未連線，請稍候。', 'error');
+                return;
+            }
+
+            submitButton.disabled = true;
+            submitButton.textContent = '儲存中...';
+
+            const requisitionNumber = document.getElementById('requisitionNumber').value;
+            const materialCode = document.getElementById('materialCode').value;
+            const quantity = parseInt(document.getElementById('quantity').value, 10);
+            const orderDate = document.getElementById('orderDate').value;
+
+            if (quantity <= 0 || materialCode === "") {
+                showMessage('請檢查數量 (需大於 0) 及材料編號。', 'error');
+                submitButton.disabled = false;
+                submitButton.textContent = '新增訂單並追蹤';
+                return;
+            }
+
+            const newOrder = {
+                requisitionNumber: requisitionNumber.trim(),
+                materialCode: materialCode,
+                quantity: quantity,
+                orderDate: orderDate,
+                createdAt: new Date().toISOString(),
+                // 為了除錯，保留儲存用戶 ID，但資料本身是公開共享的
+                recordedBy: userId 
+            };
+            
+            try {
+                const collectionPath = COLLECTION_NAME; 
+                await addDoc(collection(db, collectionPath), newOrder);
+                
+                showMessage('訂單新增成功！資料已同步至雲端，所有用戶可見。', 'success');
+                orderForm.reset();
+                document.getElementById('orderDate').value = new Date().toISOString().substring(0, 10);
+            } catch (error) {
+                console.error("新增訂單失敗:", error);
+                showMessage(`新增訂單失敗: ${error.message} (請檢查 Firebase 規則是否已允許寫入)`, 'error');
+            } finally {
+                submitButton.disabled = false;
+                submitButton.textContent = '新增訂單並追蹤';
+            }
+        });
+
+        // 8. 處理刪除 (從公開集合刪除)
+        async function handleDelete(e) {
+            const docId = e.target.getAttribute('data-id');
+            const confirmed = confirmDeletion();
+
+            if (confirmed) {
+                try {
+                    const collectionPath = COLLECTION_NAME;
+                    const docRef = doc(db, collectionPath, docId);
+                    await deleteDoc(docRef);
+                    
+                    showMessage('訂單已刪除。', 'success');
+                } catch (error) {
+                    console.error("刪除訂單失敗:", error);
+                    showMessage(`刪除失敗: ${error.message}`, 'error');
+                }
+            }
+        }
+        
+        // 9. 簡化版的刪除確認 (不變)
+        function confirmDeletion() {
+            const result = window.prompt("請輸入 '刪除' 以確認刪除此筆訂單：");
+            return result === '刪除';
+        }
+
+        // 應用程式啟動
+        window.onload = () => {
+            populateMaterialSelect();
+            document.getElementById('orderDate').value = new Date().toISOString().substring(0, 10);
+            initFirebase(); 
+        };
+    </script>
+</body>
+</html>
